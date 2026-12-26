@@ -118,6 +118,9 @@ func failSvc(w http.ResponseWriter, err error) {
 	}
 }
 
+// maxSuggestSkip bounds the skip list of an address suggestion.
+const maxSuggestSkip = 512
+
 // legacyDefaultLimit is the page size of a legacy request without a usable
 // limit (cursor only, or limit absent, invalid or < 1).
 const legacyDefaultLimit = 50

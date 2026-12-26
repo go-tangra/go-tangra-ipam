@@ -20,10 +20,15 @@ export const bulkAllocateSchema = z.object({
   count,
   hostname_prefix: optionalString(60).pipe(z.string().regex(/^[a-z0-9-]+$/i, 'Letters, digits and dashes only.').optional()),
 })
-/** Free-address suggestion (GET /ip-addresses/suggest). */
-export const suggestSchema = z.object({
+/** A picked or typed address (POST /ip-addresses). */
+export const createAddressSchema = z.object({
   subnet_id: nonEmpty(64),
-  count,
+  address: z.string().trim().min(1, 'Pick or enter an address.').pipe(z.union([z.ipv4(), z.ipv6()], 'Use a valid IP address.')),
+  hostname: optionalString(253).pipe(hostname.optional()),
+  status: z.enum(ADDRESS_STATUSES),
+  device_id: optionalString(64),
+  mac_address: optionalString(17).pipe(z.string().regex(/^([0-9a-f]{2}([:-][0-9a-f]{2}){5}|[0-9a-f]{4}(\.[0-9a-f]{4}){2}|[0-9a-f]{12})$/i, 'Use a valid MAC address.').optional()),
+  description: optionalString(1024),
 })
 
 export const REPORT_STATES = ['reported', 'not_reported'] as const

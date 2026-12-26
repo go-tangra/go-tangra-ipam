@@ -43,13 +43,36 @@ sent to `POST /api/ipam/v1/ip-addresses/bulk-allocate`. A single allocation
 `start_from` (no address below it) and `skip` (a list of addresses to pass
 over).
 
-## Find free addresses without taking them
+## Pick a checked address
 
-**Suggest** lists up to **Count** free addresses of a subnet without
-recording anything. Each candidate is checked on the network first: it must
-not answer ping and must have none of the ports 22, 80, 443 and 3389 open.
-An address that is free in IPAM but in use on the wire is skipped, so you
-may get fewer suggestions than you asked for.
+**New address** (needs `addresses:manage`) lets you choose which address to
+take:
+
+1. Choose the **Subnet**. IPAM proposes five addresses that are not recorded
+   and checks each one on the network: it pings it and tries the TCP ports
+   22, 80, 443, 3389 and 8080.
+2. Select one of the proposed addresses, or type one in **IP address**.
+   **Refresh** proposes others.
+3. Fill in the hostname, device, MAC address and description. Set **Status**
+   to `reserved` to hold the address for later use.
+4. Choose **Create**. If someone recorded the address in the meantime, IPAM
+   refuses it and proposes others.
+
+Each proposed address shows what the checks found:
+
+| Badge | Meaning |
+|---|---|
+| **No ping reply**, **Ports closed** | the check found nothing using the address |
+| **Answers ping**, **Open ports** | something uses the address, although IPAM has no record of it; shown only when there are too few free ones |
+| **Ping not checked**, **Ports not checked** | the check could not run; it says nothing about the address |
+
+A powered-off host, or one behind a firewall that drops these probes, also
+looks free. IPv6 addresses cannot be pinged.
+
+Users without `addresses:manage` see **Suggest** instead: the same checked
+list, without recording anything. Through the API, the list is
+`GET /api/ipam/v1/ip-addresses/suggest` with `subnet_id`, `count` and,
+optionally, `skip` (comma-separated addresses to pass over).
 
 ## Ping, release, look up
 

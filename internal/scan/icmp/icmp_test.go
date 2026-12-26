@@ -52,3 +52,24 @@ func TestNewRawNeverNilAndClosable(t *testing.T) {
 	}
 	_ = r.Close() // idempotent
 }
+
+// Two requests may ping one address at the same time: a reply wakes both.
+func TestReplyWakesEveryWaiter(t *testing.T) {
+	r := &Raw{waiters: map[string]map[chan time.Time]struct{}{}}
+	a, releaseA := r.await("10.0.0.1")
+	b, releaseB := r.await("10.0.0.1")
+	r.notify("10.0.0.1", time.Now())
+	if len(a) != 1 || len(b) != 1 {
+		t.Fatalf("woken: %d %d", len(a), len(b))
+	}
+	<-b
+	releaseA()
+	r.notify("10.0.0.1", time.Now())
+	if len(b) != 1 {
+		t.Fatal("releasing one waiter dropped the other")
+	}
+	releaseB()
+	if len(r.waiters) != 0 {
+		t.Fatal("waiters leaked")
+	}
+}

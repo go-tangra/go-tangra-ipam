@@ -5,9 +5,10 @@ import { useZodForm } from '@go-tangra/ui/forms'
 import { ADDRESS_LIST, useAddresses, type AddressFilter } from '@/stores/addresses'
 import { useSubnets } from '@/stores/subnets'
 import { useLive } from '@/stores/live'
-import { addressFilterSchema, allocateSchema, bulkAllocateSchema, suggestSchema, ADDRESS_STATUSES, ADDRESS_TYPES } from '@/schemas'
+import { addressFilterSchema, allocateSchema, bulkAllocateSchema, ADDRESS_STATUSES, ADDRESS_TYPES } from '@/schemas'
 import { useHostSync } from '@/stores/hostsync'
 import { useDevices } from '@/stores/devices'
+import AddressPicker from './picker.vue'
 import { addressLinkText, addressLinkTitle, macSourceLabel, macSourceText } from './mac'
 import { useAbility } from '@casl/vue'
 import type { IPAddress, PingResult } from '@/api/types'
@@ -20,6 +21,7 @@ const confirm = useConfirm()
 const hostSync = useHostSync()
 const ability = useAbility()
 const canClear = computed(() => ability.can('clear', 'AddressConflict'))
+const canCreate = computed(() => ability.can('create', 'IpAddress'))
 const reportOptions: SelectOption[] = [{ title: 'reported', value: 'reported' }, { title: 'no longer reported', value: 'not_reported' }, { title: 'in conflict', value: 'conflict' }]
 const reportFilter = ref<string | undefined>(undefined)
 const statusOptions: SelectOption[] = ADDRESS_STATUSES.map((s) => ({ title: s, value: s }))
@@ -30,6 +32,7 @@ let release: (() => void) | null = null
 // Names of the devices that reported ARP-learned MACs (feature 022).
 const devices = useDevices()
 const deviceNames = ref<Record<string, string>>({})
+const deviceOptions = computed<SelectOption[]>(() => Object.entries(deviceNames.value).map(([value, title]) => ({ title, value })))
 const deviceName = (id: string): string => deviceNames.value[id] ?? ''
 const macColors = { ARP: 'info', Agent: 'success', Manual: 'neutral' } as const
 async function loadDeviceNames(): Promise<void> {
@@ -72,25 +75,29 @@ const filter = useZodForm(addressFilterSchema, {
 })
 const reload = () => void filter.submit()
 
-// --- allocate / bulk / suggest dialogs: one schema each ---
-type Mode = 'single' | 'bulk' | 'suggest'
+// --- pick a checked address (picker.vue) ---
+const picker = ref(false)
+const pickerSubnet = ref<string | undefined>(undefined)
+function openPicker(): void {
+  pickerSubnet.value = (filter.values.subnet_id as string | undefined) || undefined
+  picker.value = true
+}
+
+// --- allocate / bulk dialogs: one schema each ---
+type Mode = 'single' | 'bulk'
 const mode = ref<Mode | null>(null)
-const suggested = ref<string[]>([])
 const actionError = ref('')
 const single = useZodForm(allocateSchema, { onSubmit: (v) => store.allocate({ subnet_id: v.subnet_id, hostname: v.hostname }), onSuccess: () => (mode.value = null) })
 const bulk = useZodForm(bulkAllocateSchema, { onSubmit: (v) => store.bulkAllocate({ subnet_id: v.subnet_id, count: v.count, hostname_prefix: v.hostname_prefix }), onSuccess: () => (mode.value = null) })
-const suggest = useZodForm(suggestSchema, { onSubmit: async (v) => { suggested.value = await store.suggest(v.subnet_id, v.count) } })
-const forms = { single, bulk, suggest }
+const forms = { single, bulk }
 const current = computed(() => (mode.value ? forms[mode.value] : null))
 function open(m: Mode): void {
   const subnet_id = (filter.values.subnet_id as string | undefined) || subnets.all[0]?.id || ''
   single.reset({ subnet_id, hostname: '' })
   bulk.reset({ subnet_id, count: 1, hostname_prefix: '' })
-  suggest.reset({ subnet_id, count: 5 })
-  suggested.value = []
   mode.value = m
 }
-const titles: Record<Mode, string> = { single: 'Allocate next-free', bulk: 'Bulk allocate', suggest: 'Suggest free addresses' }
+const titles: Record<Mode, string> = { single: 'Allocate next-free', bulk: 'Bulk allocate' }
 
 // --- ping ---
 const pingResult = ref<Record<string, PingResult>>({})
@@ -146,9 +153,9 @@ const columns: Column<IPAddress>[] = [
   <UiPage title="IP Addresses">
     <template #badges><UiLiveIndicator :connected="live.connected" /></template>
     <template #actions>
+      <UiButton size="sm" :icon="canCreate ? 'mdi-plus' : 'mdi-lightbulb-on-outline'" data-test="address-new" @click="openPicker">{{ canCreate ? 'New address' : 'Suggest' }}</UiButton>
       <UiButton size="sm" variant="soft" icon="mdi-plus" @click="open('single')">Allocate</UiButton>
       <UiButton size="sm" variant="soft" icon="mdi-plus-box-multiple" @click="open('bulk')">Bulk</UiButton>
-      <UiButton size="sm" variant="soft" icon="mdi-lightbulb-on-outline" @click="open('suggest')">Suggest</UiButton>
     </template>
     <template #filters>
       <UiForm :form="filter" class="w-full">
@@ -186,6 +193,8 @@ const columns: Column<IPAddress>[] = [
       </UiDataTable>
     </UiCard>
 
+    <AddressPicker v-model="picker" :subnets="subnetOptions" :devices="deviceOptions" :subnet-id="pickerSubnet" :can-create="canCreate" />
+
     <UiDrawer :model-value="mode !== null" :title="mode ? titles[mode] : ''" size="md" @update:model-value="mode = null">
       <UiForm v-if="current && mode" :form="current">
         <div class="flex flex-col gap-3">
@@ -195,15 +204,11 @@ const columns: Column<IPAddress>[] = [
             <UiNumberInput v-bind="bulk.field('count')" label="Count" :min="1" :max="1024" required />
             <UiInput v-bind="bulk.field('hostname_prefix')" label="Hostname prefix (optional)" />
           </template>
-          <template v-if="mode === 'suggest'">
-            <UiNumberInput v-bind="suggest.field('count')" label="Count" :min="1" :max="1024" required />
-            <div v-if="suggested.length" class="flex flex-wrap gap-1"><UiBadge v-for="ip in suggested" :key="ip" size="md">{{ ip }}</UiBadge></div>
-          </template>
         </div>
       </UiForm>
       <template #actions>
         <UiButton variant="text" @click="mode = null">Close</UiButton>
-        <UiButton :loading="current?.submitting.value ?? false" @click="current?.submit()">{{ mode === 'suggest' ? 'Suggest' : 'Allocate' }}</UiButton>
+        <UiButton :loading="current?.submitting.value ?? false" @click="current?.submit()">Allocate</UiButton>
       </template>
     </UiDrawer>
   </UiPage>

@@ -1,6 +1,7 @@
 package ipnet
 
 import (
+	"math"
 	"math/big"
 	"net"
 	"testing"
@@ -390,4 +391,20 @@ func TestSubdivide(t *testing.T) {
 // lessIP compares two IP strings numerically (test helper for monotonicity).
 func lessIP(a, b string) bool {
 	return ipToInt(net.ParseIP(a)).Cmp(ipToInt(net.ParseIP(b))) < 0
+}
+
+func TestFreeHosts(t *testing.T) {
+	ips, total, err := FreeHosts("10.0.0.0/29", map[string]bool{"10.0.0.2": true, "10.9.9.9": true, "fd00::1": true}, "10.0.0.1", 0, 0, 2)
+	if err != nil || total != 4 || len(ips) != 2 || ips[0].String() != "10.0.0.3" || ips[1].String() != "10.0.0.4" {
+		t.Fatalf("free = %v %d %v", ips, total, err)
+	}
+	if ips, total, err = FreeHosts("10.0.0.0/30", nil, "", 5, 0, 2); err != nil || total != 0 || len(ips) != 0 {
+		t.Fatalf("carved off = %v %d %v", ips, total, err)
+	}
+	if ips, total, err = FreeHosts("fd00::/32", nil, "", 0, 0, 1); err != nil || total != math.MaxInt64 || ips[0].String() != "fd00::1" {
+		t.Fatalf("v6 = %v %d %v", ips, total, err)
+	}
+	if _, _, err = FreeHosts("nope", nil, "", 0, 0, 1); err == nil {
+		t.Fatal("want parse error")
+	}
 }

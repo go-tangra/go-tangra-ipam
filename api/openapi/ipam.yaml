@@ -78,6 +78,20 @@ components:
       required: false
       schema: { type: string, enum: [reported, not_reported] }
   schemas:
+    AddressSuggestions:
+      type: object
+      required: [suggestions, addresses, total_unallocated]
+      properties:
+        suggestions: { type: array, description: 'the addresses that passed every check', items: { type: string } }
+        addresses: { type: array, description: 'verified free addresses first, then ones a check could not verify, then ones in use on the network', items: { $ref: '#/components/schemas/SuggestedAddress' } }
+        total_unallocated: { type: integer, format: int64, description: 'unrecorded host addresses of the subnet' }
+    SuggestedAddress:
+      type: object
+      required: [address, ping, ports]
+      properties:
+        address: { type: string }
+        ping: { type: string, enum: [free, in_use, unverified], description: 'free = no ICMP echo reply' }
+        ports: { type: string, enum: [free, in_use, unverified], description: 'free = none of TCP 22, 80, 443, 3389, 8080 open' }
     HardwareSummary:
       type: object
       readOnly: true
@@ -655,7 +669,11 @@ paths:
       parameters:
         - { name: subnet_id, in: query, required: true, schema: { type: string, maxLength: 64 } }
         - { name: count, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 256 } }
-      responses: { '200': { description: 'ICMP+TCP verified free addresses' } }
+        - { name: skip, in: query, required: false, description: 'comma-separated addresses to pass over (at most 512): already shown ones, to get others', schema: { type: string, maxLength: 24576 } }
+      responses:
+        '200': { description: 'unrecorded addresses with the result of the ICMP and TCP checks', content: { application/json: { schema: { $ref: '#/components/schemas/AddressSuggestions' } } } }
+        '404': { description: not_found }
+        '422': { description: 'validation_failed (detail.param = skip: too many addresses)' }
   /api/ipam/v1/ip-addresses/{id}:
     get: { operationId: getIpAddress, x-freya-permission: 'ipam:read', parameters: [{ $ref: '#/components/parameters/id' }], responses: { '200': { description: address, content: { application/json: { schema: { $ref: '#/components/schemas/IPAddress' } } } }, '404': { description: not_found } } }
     put: { operationId: updateIpAddress, x-freya-permission: 'addresses:manage', x-freya-max-body-bytes: 65536, parameters: [{ $ref: '#/components/parameters/csrf' }, { $ref: '#/components/parameters/id' }], responses: { '200': { description: updated } } }
