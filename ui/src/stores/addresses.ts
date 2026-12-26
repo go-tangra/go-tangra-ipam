@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { api } from '@/api/client'
-import type { IPAddress, PingResult } from '@/api/types'
+import type { AddressSuggestions, IPAddress, PingResult } from '@/api/types'
 import { listOptions, pagedList } from './paged'
 
 /** Sortable fields of GET /ip-addresses (server Spec store.AddressList). */
@@ -17,6 +17,16 @@ export interface AddressFilter {
   report_state?: string | undefined
   conflict?: boolean | undefined
   mac?: string | undefined
+}
+
+export interface CreateAddressRequest {
+  subnet_id: string
+  address: string
+  status?: IPAddress['status'] | undefined
+  hostname?: string | undefined
+  device_id?: string | undefined
+  mac_address?: string | undefined
+  description?: string | undefined
 }
 
 export interface AllocateRequest {
@@ -43,7 +53,7 @@ export const useAddresses = defineStore('ipam-addresses', () => {
     return api<IPAddress>('GET', 'ip-addresses/' + id)
   }
 
-  async function create(body: Partial<IPAddress>): Promise<IPAddress> {
+  async function create(body: CreateAddressRequest): Promise<IPAddress> {
     const a = await api<IPAddress>('POST', 'ip-addresses', body)
     void refresh()
     return a
@@ -80,10 +90,10 @@ export const useAddresses = defineStore('ipam-addresses', () => {
     return api<IPAddress>('GET', 'ip-addresses/find', undefined, { query: { address } })
   }
 
-  // suggest returns ICMP+TCP verified free addresses in a subnet.
-  async function suggest(subnetId: string, count = 5): Promise<string[]> {
-    const res = await api<{ suggestions: string[] | null }>('GET', 'ip-addresses/suggest', undefined, { query: { subnet_id: subnetId, count } })
-    return res.suggestions ?? []
+  // suggestDetailed returns unrecorded addresses of a subnet with the result of
+  // the live ping and port checks, passing over `skip`.
+  async function suggestDetailed(subnetId: string, count: number, skip: string[] = [], signal?: AbortSignal): Promise<AddressSuggestions> {
+    return api<AddressSuggestions>('GET', 'ip-addresses/suggest', undefined, { query: { subnet_id: subnetId, count, skip: skip.join(',') || undefined }, ...(signal ? { signal } : {}) })
   }
 
   // ping probes reachability of an address (scan:run).
@@ -91,5 +101,5 @@ export const useAddresses = defineStore('ipam-addresses', () => {
     return api<PingResult>('POST', 'ip-addresses/' + id + '/ping', {})
   }
 
-  return { items, total, params, filter, loading, error, listed, list, reload, get, create, update, remove, allocate, bulkAllocate, find, suggest, ping }
+  return { items, total, params, filter, loading, error, listed, list, reload, get, create, update, remove, allocate, bulkAllocate, find, suggestDetailed, ping }
 })

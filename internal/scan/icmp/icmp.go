@@ -60,8 +60,11 @@ type Raw struct {
 	openErr error
 	id      int
 
-	mu      sync.RWMutex
-	waiters map[string]chan time.Time // dst IP -> reply notification (receive time)
+	mu sync.RWMutex
+	// dst IP -> reply notifications (receive time). Concurrent pings of one
+	// address each keep their own waiter: a reply wakes all of them, so none
+	// mistakes a live host for a silent one.
+	waiters map[string]map[chan time.Time]struct{}
 
 	closeOnce sync.Once
 	done      chan struct{}
@@ -73,7 +76,7 @@ type Raw struct {
 func NewRaw() *Raw {
 	r := &Raw{
 		id:      os.Getpid() & 0xffff,
-		waiters: make(map[string]chan time.Time),
+		waiters: make(map[string]map[chan time.Time]struct{}),
 		done:    make(chan struct{}),
 	}
 	conn, err := xnicmp.ListenPacket("ip4:icmp", "0.0.0.0")
@@ -120,14 +123,37 @@ func (r *Raw) receive() {
 		}
 		src := ipString(peer)
 		at := time.Now()
-		r.mu.RLock()
-		ch := r.waiters[src]
-		r.mu.RUnlock()
-		if ch != nil {
-			select {
-			case ch <- at:
-			default:
-			}
+		r.notify(src, at)
+	}
+}
+
+// await registers a waiter for replies from key; release removes it.
+func (r *Raw) await(key string) (ch chan time.Time, release func()) {
+	ch = make(chan time.Time, 1)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.waiters[key] == nil {
+		r.waiters[key] = make(map[chan time.Time]struct{})
+	}
+	r.waiters[key][ch] = struct{}{}
+	return ch, func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		delete(r.waiters[key], ch)
+		if len(r.waiters[key]) == 0 {
+			delete(r.waiters, key)
+		}
+	}
+}
+
+// notify wakes every waiter of src.
+func (r *Raw) notify(src string, at time.Time) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for ch := range r.waiters[src] {
+		select {
+		case ch <- at:
+		default:
 		}
 	}
 }
@@ -154,16 +180,8 @@ func (r *Raw) pingOnce(ctx context.Context, ip string, timeout time.Duration) (b
 	if err != nil {
 		return false, 0, err
 	}
-	key := dst.IP.String()
-	ch := make(chan time.Time, 1)
-	r.mu.Lock()
-	r.waiters[key] = ch
-	r.mu.Unlock()
-	defer func() {
-		r.mu.Lock()
-		delete(r.waiters, key)
-		r.mu.Unlock()
-	}()
+	ch, release := r.await(dst.IP.String())
+	defer release()
 
 	msg := xnicmp.Message{
 		Type: ipv4.ICMPTypeEcho,

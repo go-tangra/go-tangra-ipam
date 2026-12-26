@@ -43,14 +43,6 @@ var (
 // the unique-address race before giving up with ErrConflict.
 const maxAllocTries = 20
 
-// probeTimeout is the per-address dwell used by SuggestAvailableAddresses when a
-// PortScanner is set.
-const probeTimeout = time.Second
-
-// defaultProbePorts is the small port set SuggestAvailableAddresses scans to tell
-// an in-use address apart from a truly free one.
-var defaultProbePorts = []int{22, 80, 443, 3389}
-
 // Pinger reports whether an address answers ICMP (or an equivalent liveness
 // probe). It is implemented by the active-ops module, not this package.
 type Pinger interface {
@@ -310,53 +302,6 @@ func (s *Service) PingAddress(ctx context.Context, subj authz.Subjects, id strin
 	return PingResult{Address: a.Address, Alive: alive, RTTMs: rtt, Available: true}, nil
 }
 
-// SuggestAvailableAddresses returns up to count database-free candidates in
-// subnetID. When a Pinger/PortScanner is set, each candidate is additionally
-// verified quiet on the wire (not alive, no open port) before being suggested;
-// otherwise the database-free candidates are returned directly.
-func (s *Service) SuggestAvailableAddresses(ctx context.Context, subj authz.Subjects, subnetID string, count int, skip []string) ([]string, error) {
-	if err := authz.RequireTenant(subj, subj.TenantID); err != nil {
-		return nil, err
-	}
-	if count <= 0 {
-		return nil, nil
-	}
-	sub, err := s.st.GetSubnet(ctx, subj.TenantID, subnetID)
-	if err != nil {
-		return nil, mapErr(err)
-	}
-	exclude, err := s.allocatedSet(ctx, subj.TenantID, subnetID, skip)
-	if err != nil {
-		return nil, err
-	}
-	probing := s.ping != nil || s.scan != nil
-	sample := count
-	if probing {
-		sample = count * 4 // over-sample so probed-busy candidates can be dropped
-	}
-	cands := s.freeCandidates(sub, exclude, sample)
-	if !probing {
-		if len(cands) > count {
-			cands = cands[:count]
-		}
-		return cands, nil
-	}
-	out := make([]string, 0, count)
-	for _, ip := range cands {
-		if len(out) >= count {
-			break
-		}
-		free, verr := s.verifyQuiet(ctx, ip)
-		if verr != nil {
-			continue
-		}
-		if free {
-			out = append(out, ip)
-		}
-	}
-	return out, nil
-}
-
 // --- allocation helpers ---
 
 // allocInto claims the lowest free host of sub not in exclude (and, when
@@ -425,50 +370,6 @@ func (s *Service) allocatedSet(ctx context.Context, tenantID, subnetID string, e
 		}
 	}
 	return set, nil
-}
-
-// freeCandidates walks up to max lowest free hosts of sub through ipnet, never
-// enumerating the whole range; it stops early (returning fewer) when the range is
-// exhausted.
-func (s *Service) freeCandidates(sub store.Subnet, exclude map[string]bool, max int) []string {
-	local := make(map[string]bool, len(exclude))
-	for k, v := range exclude {
-		local[k] = v
-	}
-	out := make([]string, 0, max)
-	for len(out) < max {
-		ip, err := ipnet.FirstFree(sub.CIDR, local, sub.Gateway, s.skipFirst, s.skipLast)
-		if err != nil {
-			break
-		}
-		ss := ip.String()
-		out = append(out, ss)
-		local[ss] = true
-	}
-	return out
-}
-
-// verifyQuiet reports whether ip is quiet on the wire per the injected probers.
-func (s *Service) verifyQuiet(ctx context.Context, ip string) (bool, error) {
-	if s.ping != nil {
-		alive, _, err := s.ping.Ping(ctx, ip)
-		if err != nil {
-			return false, err
-		}
-		if alive {
-			return false, nil
-		}
-	}
-	if s.scan != nil {
-		open, err := s.scan.Scan(ctx, ip, defaultProbePorts, probeTimeout)
-		if err != nil {
-			return false, err
-		}
-		if len(open) > 0 {
-			return false, nil
-		}
-	}
-	return true, nil
 }
 
 func (s *Service) publish(ctx context.Context, tenantID, eventType, action string, a store.IPAddress) {

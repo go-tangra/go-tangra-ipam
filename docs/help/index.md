@@ -38,7 +38,7 @@ inventory agent up to date without manual edits.
 | Page | Shows |
 |---|---|
 | Subnets | the subnet list and tree; open a subnet to scan, split, add a child, edit or delete it |
-| IP Addresses | recorded addresses with filters (subnet, status, type, hostname, MAC); **Allocate**, **Bulk**, **Suggest**, **Ping** |
+| IP Addresses | recorded addresses with filters (subnet, status, type, hostname, MAC); **New address**, **Allocate**, **Bulk**, **Ping** |
 | Devices | devices with their interfaces, packages, addresses, hardware and, for administrators, **Power / KVM** |
 | VLANs, Locations, Groups | the supporting records |
 | Scans | discovery scans, their progress and their SNMP and ARP results; **Start scan** |

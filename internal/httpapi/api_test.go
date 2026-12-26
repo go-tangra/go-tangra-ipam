@@ -572,6 +572,14 @@ func TestRouteSmoke(t *testing.T) {
 	if w := f.req(t, "GET", p+"/ip-addresses/suggest?subnet_id="+sid+"&count=3", "admin", ""); w.Code != 200 {
 		t.Fatalf("suggest: %d %s", w.Code, w.Body)
 	}
+	// Skipped addresses are passed over; .1 and .2 are recorded.
+	w = f.req(t, "GET", p+"/ip-addresses/suggest?subnet_id="+sid+"&count=1&skip=10.80.0.3,10.80.0.4", "admin", "")
+	if got, _ := decodeBody(t, w)["addresses"].([]any); w.Code != 200 || len(got) != 1 || got[0].(map[string]any)["address"] != "10.80.0.5" {
+		t.Fatalf("suggest skip: %d %s", w.Code, w.Body)
+	}
+	if w := f.req(t, "GET", p+"/ip-addresses/suggest?subnet_id="+sid+"&skip="+strings.Repeat("10.80.0.3,", 513), "admin", ""); w.Code != 422 {
+		t.Fatalf("suggest skip limit: %d %s", w.Code, w.Body)
+	}
 	if w := f.req(t, "GET", p+"/ip-addresses/"+aid, "admin", ""); w.Code != 200 {
 		t.Fatalf("address get: %d %s", w.Code, w.Body)
 	}

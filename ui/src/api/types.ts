@@ -140,6 +140,19 @@ export interface SubnetStats {
 
 // --- IP addresses ---
 
+/** Result of one live availability check; unverified = it could not run. */
+export type CheckState = 'free' | 'in_use' | 'unverified'
+export interface SuggestedAddress {
+  address: string
+  ping: CheckState
+  ports: CheckState
+}
+export interface AddressSuggestions {
+  suggestions: string[] // passed every check
+  addresses: SuggestedAddress[] // verified free first, then unverified, then in use
+  total_unallocated: number
+}
+
 export interface IPAddress {
   id: string
   tenant_id?: string

@@ -987,6 +987,30 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AddressSuggestions: {
+            /** @description the addresses that passed every check */
+            suggestions: string[];
+            /** @description verified free addresses first, then ones a check could not verify, then ones in use on the network */
+            addresses: components["schemas"]["SuggestedAddress"][];
+            /**
+             * Format: int64
+             * @description unrecorded host addresses of the subnet
+             */
+            total_unallocated: number;
+        };
+        SuggestedAddress: {
+            address: string;
+            /**
+             * @description free = no ICMP echo reply
+             * @enum {string}
+             */
+            ping: "free" | "in_use" | "unverified";
+            /**
+             * @description free = none of TCP 22, 80, 443, 3389, 8080 open
+             * @enum {string}
+             */
+            ports: "free" | "in_use" | "unverified";
+        };
         /** @description Summary of a device's reported hardware (feature 023): CPU, memory and physical, non-removable disks. */
         HardwareSummary: {
             cpu_model?: string;
@@ -2074,6 +2098,8 @@ export interface operations {
             query: {
                 subnet_id: string;
                 count?: number;
+                /** @description comma-separated addresses to pass over (at most 512): already shown ones, to get others */
+                skip?: string;
             };
             header?: never;
             path?: never;
@@ -2081,8 +2107,24 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description ICMP+TCP verified free addresses */
+            /** @description unrecorded addresses with the result of the ICMP and TCP checks */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddressSuggestions"];
+                };
+            };
+            /** @description not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed (detail.param = skip: too many addresses) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

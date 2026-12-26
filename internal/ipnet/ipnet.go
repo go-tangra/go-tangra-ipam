@@ -179,6 +179,46 @@ func BulkFree(cidr string, exclude map[string]bool, gateway string, skipFirst, s
 	return out, nil
 }
 
+// FreeHosts returns up to n free hosts (lowest first) under the same rules as
+// FirstFree, and how many free hosts the range holds in total (capped at
+// MaxInt64). The total is computed, not enumerated; running out is not an error.
+func FreeHosts(cidr string, exclude map[string]bool, gateway string, skipFirst, skipLast, n int) ([]net.IP, int64, error) {
+	info, err := Parse(cidr)
+	if err != nil {
+		return nil, 0, err
+	}
+	lo, hi := boundedRange(info, skipFirst, skipLast)
+	if lo.Cmp(hi) > 0 {
+		return nil, 0, nil
+	}
+	blocked := normalizeExclude(exclude)
+	if gw := normalizeIP(gateway); gw != "" {
+		blocked[gw] = true
+	}
+	total := new(big.Int).Sub(hi, lo)
+	total.Add(total, big.NewInt(1))
+	for k := range blocked {
+		ip := net.ParseIP(k)
+		if (ip.To4() != nil) != (info.Version == 4) {
+			continue
+		}
+		if v := ipToInt(ip); v.Cmp(lo) >= 0 && v.Cmp(hi) <= 0 {
+			total.Sub(total, big.NewInt(1))
+		}
+	}
+	free := int64(math.MaxInt64)
+	if total.IsInt64() {
+		free = total.Int64()
+	}
+	var out []net.IP
+	for cur := new(big.Int).Set(lo); cur.Cmp(hi) <= 0 && len(out) < n; cur.Add(cur, big.NewInt(1)) {
+		if ip := intToIP(cur, info.Version); !blocked[ip.String()] {
+			out = append(out, ip)
+		}
+	}
+	return out, free, nil
+}
+
 // boundedRange applies skipFirst/skipLast to the usable host range.
 func boundedRange(info Info, skipFirst, skipLast int) (lo, hi *big.Int) {
 	lo, hi = hostRange(info)

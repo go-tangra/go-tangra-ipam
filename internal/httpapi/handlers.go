@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/go-tangra/go-tangra/v4/listquery"
 
@@ -308,15 +309,21 @@ func (s *Server) Register(d Deps) {
 			return
 		}
 		q := r.URL.Query()
-		sugg, err := d.Addresses.SuggestAvailableAddresses(r.Context(), subj, q.Get("subnet_id"), atoiDefault(q.Get("count"), 1), nil)
+		skip := strings.FieldsFunc(q.Get("skip"), func(r rune) bool { return r == ',' || r == ' ' })
+		if len(skip) > maxSuggestSkip {
+			WriteDetail(w, ErrValidation, map[string]any{"param": "skip"})
+			return
+		}
+		res, err := d.Addresses.Suggest(r.Context(), subj, q.Get("subnet_id"), atoiDefault(q.Get("count"), 1), skip)
 		if err != nil {
 			failSvc(w, err)
 			return
 		}
-		if sugg == nil {
-			sugg = []string{}
-		}
-		WriteJSON(w, http.StatusOK, map[string]any{"suggestions": sugg})
+		WriteJSON(w, http.StatusOK, map[string]any{
+			"suggestions":       res.Verified(), // verified free only
+			"addresses":         res.Addresses,
+			"total_unallocated": res.TotalUnallocated,
+		})
 	})
 	s.MustHandle("GET", p+"/ip-addresses/{id}", func(w http.ResponseWriter, r *http.Request) {
 		subj, err := subjects(r)
